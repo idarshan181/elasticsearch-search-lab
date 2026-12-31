@@ -1,0 +1,21 @@
+[project]
+name = "elasticsearch-search-lab"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = ["fastapi", "uvicorn[standard]", "elasticsearch>=8.15,<9", "ijson", "python-multipart"]
+
+[project.optional-dependencies]
+test = ["pytest", "pytest-asyncio", "httpx", "testcontainers"]
+
+[build-system]
+requires = ["setuptools"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["app"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+pythonpath = ["."]
+testpaths = ["tests"]
+markers = ["integration: needs Docker; starts a real Elasticsearch"]

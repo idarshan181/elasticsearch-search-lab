@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Elasticsearch Visualizer</title>
+  <link rel="preload" href="fonts/chakra-petch-700-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="titles">
+    <h1>Elasticsearch Visualizer</h1>
+    <p class="sub">Educational cluster dashboard</p>
+  </div>
+  <div class="status-bar">
+    <span id="health-pill" class="pill health-unknown" title="Green: every shard copy is placed. Yellow: a replica has no node to go to. Red: a primary shard is missing.">checking…</span>
+    <span id="node-count">– nodes</span>
+    <span id="doc-count">products (0 docs)</span>
+    <button id="refresh-btn" type="button" class="btn">Refresh</button>
+  </div>
+</header>
+
+<div class="tabs" role="tablist" aria-label="Sections">
+  <button id="tab-index" class="tab" role="tab" aria-selected="true" aria-controls="panel-index" type="button">Index</button>
+  <button id="tab-search" class="tab" role="tab" aria-selected="false" aria-controls="panel-search" tabindex="-1" type="button">Search</button>
+  <button id="tab-analytics" class="tab" role="tab" aria-selected="false" aria-controls="panel-analytics" tabindex="-1" type="button">Analytics</button>
+  <button id="tab-cluster" class="tab" role="tab" aria-selected="false" aria-controls="panel-cluster" tabindex="-1" type="button">Cluster</button>
+</div>
+
+<main>
+<!-- ============ INDEX ============ -->
+<section id="panel-index" class="panel ix enter" role="tabpanel" aria-labelledby="tab-index">
+  <div class="ix-col ix-main">
+  <div class="card ix-inverted">
+    <h2>Inverted index <span class="tipwrap"><button type="button" class="tip" aria-label="About inverted index" aria-describedby="tip-inverted"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><rect x="1" y="1" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="7.25" y="6.5" width="1.5" height="6" fill="currentColor"/><rect x="7.25" y="3.5" width="1.5" height="1.5" fill="currentColor"/></svg></button><span id="tip-inverted" role="tooltip" class="tiptext" hidden>An inverted index maps each token to the document IDs that contain it, which is how full-text search stays fast.</span></span></h2>
+    <div class="row">
+      <label for="analyze-input" class="grow">Phrase <input id="analyze-input" type="text" value="prestige pan"></label>
+      <button id="analyze-btn" type="button" class="btn btn-primary">Analyze phrase</button>
+    </div>
+    <p id="analyze-error" class="error enter" role="alert" hidden></p>
+    <h3>Sample docs</h3>
+    <ol id="sample-docs" class="sample-docs"><li><span class="doc-id">1</span> Prestige Ceramic Pan</li><li><span class="doc-id">2</span> Prestige Steel Pan</li><li><span class="doc-id">3</span> Samsung Mobile Phone</li></ol>
+    <h3>Tokens</h3>
+    <div id="tokens" class="tokens"><p class="muted">Press Analyze phrase: the standard analyzer splits the phrase into tokens, and each token lists the documents that contain it.</p></div>
+    <div id="match-plane" class="match-plane empty">
+      <span class="match-label">Matching doc IDs</span>
+      <span id="matching" class="match-ids">–</span>
+    </div>
+    <h3>Posting lists (term → doc IDs)</h3>
+    <ul id="postings" class="postings"></ul>
+  </div>
+
+  <div class="card ix-throughput">
+    <h2>Throughput (live)</h2>
+    <div class="chart-box"><canvas id="chart-throughput" role="img" aria-label="Throughput"></canvas></div>
+  </div>
+
+  </div>
+  <div class="ix-col ix-side">
+  <div class="card ix-control">
+    <h2>Indexing control</h2>
+    <p class="muted">Status: <span id="status" class="badge">idle</span> <span id="ws-state">Live updates: connecting…</span></p>
+    <div class="tiles">
+      <div class="tile"><span class="tile-label">Detected</span><span id="tile-detected" class="tile-value">0</span></div>
+      <div class="tile"><span class="tile-label">Valid unique</span><span id="tile-valid" class="tile-value">0</span></div>
+      <div class="tile"><span class="tile-label">Indexed</span><span id="tile-indexed" class="tile-value">0</span></div>
+      <div class="tile"><span class="tile-label">Failed</span><span id="tile-failed" class="tile-value">0</span></div>
+      <div class="tile"><span class="tile-label">Docs/sec</span><span id="tile-dps" class="tile-value">0</span></div>
+      <div class="tile"><span class="tile-label">ETA</span><span id="tile-eta" class="tile-value">–</span></div>
+    </div>
+    <div id="progress-bar" class="bar" role="progressbar" aria-label="Indexing progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="progress-fill" class="bar-fill"></div></div>
+    <p id="progress-line" class="muted">Batch 0/0 · 0% · elapsed 0s</p>
+    <p id="last-error" class="error enter" role="alert" hidden></p>
+
+    <form id="index-form" class="form-grid" onsubmit="return false">
+      <label for="batch-size">Batch size
+        <select id="batch-size"><option>500</option><option selected>1000</option><option>2000</option><option>5000</option><option>10000</option></select></label>
+      <label for="shards">Primary shards <input id="shards" type="number" min="1" max="9" value="3"></label>
+      <label for="replicas">Replicas <input id="replicas" type="number" min="0" max="5" value="0"></label>
+      <label for="refresh">Refresh interval <input id="refresh" type="text" value="1s"></label>
+    </form>
+    <p id="shard-note" class="note enter" hidden>The number of primary shards is set when the index is created. To pick another number, reset the index.</p>
+    <div class="actions">
+      <button id="upload-btn" type="button" class="btn">Upload JSON</button>
+      <input id="file-input" type="file" accept=".json,application/json" hidden aria-label="JSON file to upload">
+      <button id="start-btn" type="button" class="btn btn-primary">Start</button>
+      <button id="pause-btn" type="button" class="btn" disabled>Pause</button>
+      <button id="resume-btn" type="button" class="btn" disabled>Resume</button>
+      <button id="reset-btn" type="button" class="btn btn-danger-outline apart">Reset index</button>
+    </div>
+    <div id="reset-confirm" class="confirm enter" role="alertdialog" aria-labelledby="reset-confirm-text" hidden>
+      <span id="reset-confirm-text">Delete products index? The JSON file is kept.</span>
+      <button id="reset-confirm-yes" type="button" class="btn btn-danger">Confirm</button>
+      <button id="reset-confirm-no" type="button" class="btn">Cancel</button>
+    </div>
+    <p id="control-error" class="error enter" role="alert" hidden></p>
+    <p id="dataset-line" class="muted">Dataset: loading…</p>
+    <p id="upload-msg" class="muted enter" hidden></p>
+  </div>
+
+  <div class="card ix-live">
+    <h2>Live settings</h2>
+    <div class="form-grid">
+      <label for="live-replicas">Replicas <input id="live-replicas" type="number" min="0" max="5" value="0"></label>
+      <label for="live-refresh">Refresh interval <input id="live-refresh" type="text" value="1s"></label>
+    </div>
+    <div class="actions"><button id="apply-btn" type="button" class="btn btn-primary">Apply</button></div>
+    <p id="live-msg" class="muted enter" hidden></p>
+    <p id="live-error" class="error enter" role="alert" hidden></p>
+  </div>
+  </div>
+</section>
+
+<!-- ============ SEARCH ============ -->
+<section id="panel-search" class="panel enter" role="tabpanel" aria-labelledby="tab-search" hidden>
+  <div class="card">
+    <h2>Search playground</h2>
+    <form id="search-form" class="row" onsubmit="return false">
+      <label for="q" class="grow">Search <input id="q" type="search" placeholder="Search products…" autocomplete="off"></label>
+      <button id="search-btn" type="submit" class="btn btn-primary">Search</button>
+    </form>
+    <div id="modes" class="pills" role="group" aria-label="Search mode">
+      <button id="mode-fulltext" type="button" class="pill-btn" aria-pressed="true" data-mode="fulltext">Full-text</button>
+      <button id="mode-fuzzy" type="button" class="pill-btn" aria-pressed="false" data-mode="fuzzy">Fuzzy</button>
+      <button id="mode-prefix" type="button" class="pill-btn" aria-pressed="false" data-mode="prefix">Prefix</button>
+      <button id="mode-exact" type="button" class="pill-btn" aria-pressed="false" data-mode="exact">Exact name</button>
+    </div>
+    <div class="pills" role="group" aria-label="Example searches">
+      <button id="chip-samsung-mobile" type="button" class="chip">Samsung mobile</button>
+      <button id="chip-prestige" type="button" class="chip">Prestige frying pan</button>
+      <button id="chip-samsng" type="button" class="chip">Samsng</button>
+      <button id="chip-face-wash" type="button" class="chip">Face wash</button>
+      <button id="chip-electronics" type="button" class="chip">Electronics</button>
+    </div>
+    <div class="form-grid filters">
+      <label for="f-category">Category <select id="f-category"><option value="">All</option></select></label>
+      <label for="f-brand">Brand <input id="f-brand" type="text" list="brand-list" autocomplete="off"><datalist id="brand-list"></datalist></label>
+      <label for="f-pmin">Min price <input id="f-pmin" type="number" min="0" step="any"></label>
+      <label for="f-pmax">Max price <input id="f-pmax" type="number" min="0" step="any"></label>
+      <label for="f-rating">Min rating <input id="f-rating" type="number" min="0" max="5" step="0.1"></label>
+      <label for="f-sort">Sort
+        <select id="f-sort">
+          <option value="relevance" selected>Relevance</option>
+          <option value="price_asc">Low price</option>
+          <option value="price_desc">High price</option>
+          <option value="rating_desc">Top rated</option>
+        </select></label>
+    </div>
+    <p id="search-stats" class="stats muted">No search yet.</p>
+    <p id="search-error" class="error enter" role="alert" hidden></p>
+  </div>
+
+  <div class="card">
+    <h2>Results</h2>
+    <ul id="results" class="results"></ul>
+    <p id="results-empty" class="muted">Run a search to see results.</p>
+    <div class="row pager">
+      <button id="prev-btn" type="button" class="btn" disabled>Prev</button>
+      <span id="page-label">Page 1</span>
+      <button id="next-btn" type="button" class="btn" disabled>Next</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Query inspector</h2>
+    <p id="inspect-explanation" class="muted">–</p>
+    <p><code id="inspect-endpoint">POST /products/_search</code></p>
+    <pre id="inspect-json" class="code">–</pre>
+  </div>
+
+  <div class="card">
+    <h2>Shards that answered <span class="tipwrap"><button type="button" class="tip" aria-label="About shards" aria-describedby="tip-shards"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><rect x="1" y="1" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="7.25" y="6.5" width="1.5" height="6" fill="currentColor"/><rect x="7.25" y="3.5" width="1.5" height="1.5" fill="currentColor"/></svg></button><span id="tip-shards" role="tooltip" class="tiptext" hidden>Shards split an index into parts; each shard is a complete Lucene index, itself made of segments.</span></span></h2>
+    <ul id="shard-rows" class="shard-answers"></ul>
+    <p id="shard-rows-empty" class="muted">No search yet.</p>
+    <p class="muted">Every shard runs the query; these rows count only the hits on this page.</p>
+  </div>
+</section>
+
+<!-- ============ ANALYTICS ============ -->
+<section id="panel-analytics" class="panel enter" role="tabpanel" aria-labelledby="tab-analytics" hidden>
+  <div class="card">
+    <div class="row"><h2 class="grow">Analytics</h2><button id="analytics-refresh" type="button" class="btn">Refresh</button></div>
+    <p id="analytics-error" class="error enter" role="alert" hidden></p>
+  </div>
+  <div class="grid-2">
+    <div class="card"><h2>Products by category</h2><div class="chart-box"><canvas id="chart-categories" role="img" aria-label="Products by category"></canvas></div></div>
+    <div class="card"><h2>Top brands</h2><div class="chart-box"><canvas id="chart-brands" role="img" aria-label="Top brands"></canvas></div></div>
+    <div class="card"><h2>Avg price by category</h2><div class="chart-box"><canvas id="chart-prices" role="img" aria-label="Average price by category"></canvas></div></div>
+    <div class="card"><h2>Rating distribution</h2><div class="chart-box"><canvas id="chart-ratings" role="img" aria-label="Rating distribution"></canvas></div></div>
+    <div class="card"><h2>Search latency (session)</h2><div class="chart-box"><canvas id="chart-latency" role="img" aria-label="Search latency"></canvas></div></div>
+    <div class="card"><h2>Indexing throughput (session)</h2><div class="chart-box"><canvas id="chart-session" role="img" aria-label="Indexing throughput"></canvas></div></div>
+  </div>
+</section>
+
+<!-- ============ CLUSTER ============ -->
+<section id="panel-cluster" class="panel enter" role="tabpanel" aria-labelledby="tab-cluster" hidden>
+  <div class="card">
+    <div class="row"><h2 class="grow">Cluster</h2><button id="cluster-refresh" type="button" class="btn">Refresh</button></div>
+    <p id="cluster-error" class="error enter" role="alert" hidden></p>
+    <dl class="stats-grid">
+      <div><dt>Name</dt><dd id="c-name">–</dd></div>
+      <div><dt>Health</dt><dd id="c-health">–</dd></div>
+      <div><dt>Nodes</dt><dd id="c-nodes">–</dd></div>
+      <div><dt>Active shards</dt><dd id="c-active">–</dd></div>
+      <div><dt>Primary shards</dt><dd id="c-primary">–</dd></div>
+      <div><dt>Unassigned</dt><dd id="c-unassigned">–</dd></div>
+      <div><dt>Documents</dt><dd id="c-docs">–</dd></div>
+      <div><dt>Store size</dt><dd id="c-store">–</dd></div>
+      <div><dt>JVM heap %</dt><dd id="c-heap">–</dd></div>
+    </dl>
+  </div>
+  <div class="card">
+    <h2>Shards</h2>
+    <ul id="shard-tree" class="shard-tree"></ul>
+    <p id="shard-tree-empty" class="muted">No index.</p>
+  </div>
+  <div class="grid-2">
+    <div class="card"><h2>Mapping</h2><pre id="mapping-json" class="code">–</pre></div>
+    <div class="card"><h2>Settings</h2><pre id="settings-json" class="code">–</pre></div>
+  </div>
+</section>
+</main>
+
+<section class="card log-card">
+  <h2>Action log</h2>
+  <ol id="log" class="log" aria-live="polite" aria-label="Action log"></ol>
+</section>
+
+<script src="vendor/chart.umd.min.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
